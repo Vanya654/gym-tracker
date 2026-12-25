@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gym Tracker</title>
+<style>
+:root{color-scheme:dark;--bg:#111714;--panel:#1b2420;--line:#35453d;--green:#c5f467;--muted:#a9bab0}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f5f7f4;font:16px/1.5 system-ui,sans-serif}
+main{max-width:900px;margin:auto;padding:32px 18px 60px}header{display:flex;align-items:center;justify-content:space-between;margin-bottom:26px}h1{font-size:clamp(28px,6vw,42px);letter-spacing:-.05em;margin:0}h2{font-size:20px;margin:0 0 16px}p{margin:0;color:var(--muted)}.logo{color:var(--green)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:20px}.stat,.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}.stat b{display:block;font-size:26px}.stat span,small{color:var(--muted)}.panel{margin-bottom:20px}
+form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}label{display:grid;gap:6px;color:var(--muted);font-size:14px}.wide{grid-column:span 2}input,select,button{font:inherit;border-radius:9px;padding:11px 12px;min-width:0}input,select{background:#121b16;color:#fff;border:1px solid var(--line);width:100%}input:focus,select:focus{outline:2px solid var(--green)}button{border:0;cursor:pointer;background:var(--green);color:#17210f;font-weight:700}form button{grid-column:1/-1;margin-top:3px}.delete{background:transparent;color:#faa9a9;border:1px solid var(--line);font-size:13px;padding:7px 10px}.entry{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0;border-top:1px solid var(--line)}.entry strong{display:block;overflow-wrap:anywhere}.entry .numbers{font-weight:600;color:var(--green)}.entry-info{min-width:0}.actions{display:grid;justify-items:end;gap:6px;flex-shrink:0}#status{grid-column:1/-1;font-size:14px}#progress{margin-top:12px}#progress p{padding:10px 0;border-top:1px solid var(--line)}
+@media(max-width:540px){main{padding-top:22px}.stat{padding:12px}.stat b{font-size:21px}.stat span{font-size:12px}form{grid-template-columns:repeat(2,minmax(0,1fr))}.wide{grid-column:1/-1}.panel{padding:15px}}
+</style>
+</head>
+<body>
+<main>
+<header><div><h1>Gym<span class="logo">Tracker</span></h1><p>Дневник силовых тренировок</p></div></header>
+<section class="stats" aria-label="Статистика">
+<div class="stat"><b id="days">0</b><span>Тренировочных дней</span></div>
+<div class="stat"><b id="totalSets">0</b><span>Подходов</span></div>
+<div class="stat"><b id="volume">0</b><span>Объём, кг</span></div>
+</section>
+<section class="panel">
+<h2>Записать упражнение</h2>
+<form id="form">
+<label>Дата<input id="date" type="date" required></label>
+<label>Тренировка<select id="day"><option>Верх</option><option>Низ</option><option>Другая</option></select></label>
+<label class="wide">Упражнение<input id="exercise" placeholder="Например, жим гантелей" maxlength="100" required></label>
+<label>Вес, кг<input id="weight" type="number" min="0" max="2000" step="0.5" required></label>
+<label>Подходы<input id="sets" type="number" min="1" max="100" step="1" value="3" required></label>
+<label>Повторения в подходе<input id="reps" type="number" min="1" max="300" step="1" required></label>
+<button type="submit">+ Сохранить упражнение</button>
+<p id="status" role="status"></p>
+</form>
+<small>Одинаковые подходы можно записать вместе. Если вес или повторения отличаются, добавь отдельную запись. Для гантелей указывай суммарный вес обеих; для собственного веса можно указать 0.</small>
+</section>
+<section class="panel"><h2>Прогресс</h2><p>Лучший записанный вес и изменение максимального веса относительно предыдущего тренировочного дня для каждого упражнения.</p><div id="progress"></div></section>
+<section class="panel"><h2>История</h2><div id="history"></div></section>
+<small>Записи хранятся только в этом браузере, не на GitHub. При очистке данных браузера они могут исчезнуть.</small>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const key = 'gym-tracker-v1';
+let entries = [];
+try {
+  const saved = JSON.parse(localStorage.getItem(key) || '[]');
+  if (Array.isArray(saved)) entries = saved;
+} catch { $('status').textContent = 'Не удалось прочитать сохранённые записи.'; }
+const today = new Date();
+$('date').value = [today.getFullYear(), String(today.getMonth()+1).padStart(2,'0'), String(today.getDate()).padStart(2,'0')].join('-');
+const fmt = value => new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(value);
+function save(next) {
+  try {
+    localStorage.setItem(key,JSON.stringify(next));
+    entries=next;
+    return true;
+  } catch {
+    $('status').textContent='Не удалось сохранить: проверь настройки браузера.';
+    return false;
+  }
+}
+function render() {
+  $('days').textContent = new Set(entries.map(e=>e.date)).size;
+  $('totalSets').textContent = fmt(entries.reduce((s,e)=>s+e.sets,0));
+  $('volume').textContent = fmt(entries.reduce((s,e)=>s+e.weight*e.sets*e.reps,0));
+  const history=$('history'), progress=$('progress');
+  history.replaceChildren(); progress.replaceChildren();
+  if (!entries.length) { history.textContent='Записей пока нет.'; progress.textContent='Добавь первое упражнение.'; return; }
+  const sorted=[...entries].sort((a,b)=>b.date.localeCompare(a.date)||b.created-a.created);
+  const groups=new Map();
+  for (const e of sorted) {
+    const row=document.createElement('div'); row.className='entry';
+    const info=document.createElement('div'); info.className='entry-info';
+    const title=document.createElement('strong'); title.textContent=e.exercise;
+    const meta=document.createElement('small'); meta.textContent=e.date+' · '+e.day;
+    info.append(title,meta);
+    const actions=document.createElement('div'); actions.className='actions';
+    const nums=document.createElement('span'); nums.className='numbers'; nums.textContent=fmt(e.weight)+' кг · '+e.sets+' × '+e.reps;
+    const del=document.createElement('button'); del.className='delete'; del.type='button'; del.textContent='Удалить';
+    del.addEventListener('click',()=> {if(confirm('Удалить эту запись?')&&save(entries.filter(x=>x.id!==e.id)))render();});
+    actions.append(nums,del); row.append(info,actions); history.append(row);
+    const name=e.exercise.toLocaleLowerCase('ru').trim();
+    if(!groups.has(name))groups.set(name,{name:e.exercise,dates:new Map(),best:0});
+    const group=groups.get(name);
+    group.best=Math.max(group.best,e.weight);
+    group.dates.set(e.date,Math.max(group.dates.get(e.date)||0,e.weight));
+  }
+  for(const g of groups.values()){
+    const values=[...g.dates.values()];
+    const change=values.length>1?values[0]-values[1]:null;
+    const p=document.createElement('p');
+    p.textContent=g.name+': рекорд '+fmt(g.best)+' кг'+(change===null?' · первая тренировка':' · '+(change>0?'+':'')+fmt(change)+' кг к прошлой');
+    progress.append(p);
+  }
+}
+$('form').addEventListener('submit',event=>{
+  event.preventDefault();
+  const exercise=$('exercise').value.trim();
+  if(!exercise){$('status').textContent='Введи название упражнения.';return;}
+  const entry={id:globalThis.crypto?.randomUUID?.()||Date.now()+'-'+Math.random(),created:Date.now(),date:$('date').value,day:$('day').value,exercise,weight:Number($('weight').value),sets:Number($('sets').value),reps:Number($('reps').value)};
+  if(save([...entries,entry])){
+    $('status').textContent='Упражнение сохранено.';
+    $('exercise').value='';$('weight').value='';$('reps').value='';
+    render();$('exercise').focus();
+  }
+});
+render();
+</script>
+</body>
+</html>
